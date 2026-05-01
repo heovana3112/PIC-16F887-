@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PIC16F887 - Interactive Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #020617;
+            color: #f8fafc;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        /* Container chính */
+        .stage {
+            position: relative;
+            width: 100%;
+            height: calc(100vh - 80px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            perspective: 1000px;
+        }
+
+        /* Khu vực con Chip */
+        .ic-wrapper {
+            position: absolute;
+            transition: all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform-origin: center center;
+            z-index: 20;
+        }
+
+        /* Trạng thái khi đang xem chi tiết (Hover) */
+        .stage.active-mode .ic-wrapper {
+            transform: scale(0.65) translate(-35%, -25%);
+        }
+
+        .ic-body {
+            background: #1e293b;
+            border: 2px solid #334155;
+            border-radius: 16px;
+            width: 650px;
+            padding: 50px 20px;
+            box-shadow: 0 30px 60px rgba(0,0,0,0.8);
+        }
+
+        /* Chân IC */
+        .pin-row {
+            display: flex;
+            align-items: center;
+            height: 30px;
+            margin: 4px 0;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .pin-metal {
+            width: 22px;
+            height: 7px;
+            background: #64748b;
+            border-radius: 2px;
+            transition: all 0.3s;
+        }
+
+        .pin-row:hover .pin-metal, .pin-row.active .pin-metal {
+            background: #38bdf8;
+            box-shadow: 0 0 20px #38bdf8;
+            width: 35px;
+        }
+
+        .pin-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            color: #475569;
+            white-space: nowrap;
+            transition: all 0.3s;
+            font-weight: 600;
+        }
+
+        .pin-row:hover .pin-label, .pin-row.active .pin-label {
+            color: #38bdf8;
+            font-size: 12px;
+            letter-spacing: 0.5px;
+        }
+
+        .notch {
+            width: 50px;
+            height: 25px;
+            background: #020617;
+            border: 2px solid #334155;
+            border-top: none;
+            border-bottom-left-radius: 25px;
+            border-bottom-right-radius: 25px;
+            position: absolute;
+            top: -2px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        /* Bảng chức năng bên phải */
+        .detail-panel {
+            position: absolute;
+            right: 5%;
+            width: 40%;
+            opacity: 0;
+            transform: translateX(50px);
+            transition: all 0.5s ease;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .stage.active-mode .detail-panel {
+            opacity: 1;
+            transform: translateX(0);
+            pointer-events: auto;
+        }
+
+        /* Animations */
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-up { animation: slideUp 0.4s ease-out forwards; }
+
+        .glass-card {
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(51, 65, 85, 0.5);
+            border-radius: 32px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+
+        .btn-toggle {
+            transition: all 0.3s;
+        }
+        .btn-toggle.active {
+            background: #0ea5e9;
+            color: white;
+            box-shadow: 0 0 20px rgba(14, 165, 233, 0.4);
+        }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <header class="h-20 border-b border-slate-800 flex justify-between items-center px-10 bg-slate-900/50 backdrop-blur-md z-50 relative">
+        <div class="flex items-center gap-4">
+            <div class="bg-sky-500 p-2 rounded-xl">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v2"/><path d="M11 3v2"/><path d="M15 3v2"/><path d="M19 3v2"/><path d="M21 7h-2"/><path d="M21 11h-2"/><path d="M21 15h-2"/><path d="M21 19h-2"/><path d="M7 21v-2"/><path d="M11 21v-2"/><path d="M15 21v-2"/><path d="M19 21v-2"/></svg>
+            </div>
+            <h1 class="text-2xl font-extrabold tracking-tighter uppercase">PIC16F887 <span class="text-sky-500">Explorer</span></h1>
+        </div>
+        <div class="flex bg-slate-800 rounded-full p-1 border border-slate-700">
+            <button id="mode-learn" onclick="switchMainMode('learn')" class="btn-toggle active px-8 py-2 rounded-full text-xs font-bold uppercase tracking-widest">Học tập</button>
+            <button id="mode-quiz" onclick="switchMainMode('quiz')" class="btn-toggle px-8 py-2 rounded-full text-xs font-bold uppercase tracking-widest text-slate-400">Trắc nghiệm</button>
+        </div>
+    </header>
+
+    <main class="stage" id="main-stage">
+        <!-- IC Model -->
+        <div class="ic-wrapper" id="ic-container">
+            <div class="ic-body flex justify-between">
+                <div class="notch"></div>
+                <!-- Bên trái -->
+                <div id="pins-left" class="flex flex-col flex-1"></div>
+                <!-- Thân -->
+                <div class="flex flex-col items-center justify-center px-10 select-none opacity-40">
+                    <div class="text-slate-600 font-bold text-[10px] tracking-[0.5em] mb-2 uppercase">Microchip</div>
+                    <div class="text-slate-400 font-black text-3xl tracking-widest">PIC16F887</div>
+                    <div class="mt-40 text-slate-800 text-[9px] font-mono rotate-90">2026-BME-DEV</div>
+                </div>
+                <!-- Bên phải -->
+                <div id="pins-right" class="flex flex-col flex-1 items-end"></div>
+            </div>
+        </div>
+
+        <!-- Detail Panel -->
+        <div class="detail-panel" id="detail-panel">
+            <div class="glass-card p-10 h-[600px] flex flex-col">
+                <div id="learn-ui">
+                    <div class="flex items-center gap-6 mb-10">
+                        <div id="big-num" class="text-5xl font-black bg-gradient-to-br from-sky-400 to-indigo-600 text-white w-24 h-24 flex items-center justify-center rounded-3xl shadow-2xl">1</div>
+                        <div>
+                            <h2 id="big-label" class="text-3xl font-extrabold text-white leading-tight">--</h2>
+                            <span class="text-sky-400 text-xs font-bold uppercase tracking-[0.3em]">Cấu trúc chức năng</span>
+                        </div>
+                    </div>
+                    <div id="funcs-container" class="space-y-4 overflow-y-auto max-h-[350px] pr-4 custom-scroll">
+                        <!-- Chức năng hiện ở đây -->
+                    </div>
+                </div>
+
+                <div id="quiz-ui" class="hidden flex flex-col h-full">
+                    <div class="mb-8">
+                        <h3 class="text-sky-400 font-black text-sm uppercase tracking-widest mb-2">Thử thách</h3>
+                        <p id="quiz-q" class="text-2xl font-bold text-white">Chân số -- có chức năng gì?</p>
+                    </div>
+                    <div id="quiz-a" class="grid gap-3 flex-1"></div>
+                    <div id="quiz-msg" class="mt-6 p-4 rounded-2xl text-center font-bold hidden"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const pinData = {
+            1: { label: "RE3/MCLR/VPP", funcs: ["RE3: Ngõ vào KTS", "MCLR: Reset ngoài (tác động 0V)", "VPP: Điện áp nạp chương trình"] },
+            2: { label: "RA0/AN0/ULPWU/C12IN0-", funcs: ["RA0: I/O Digital bit 0", "AN0: Ngõ vào Analog 0", "ULPWU: Thức dậy công suất thấp", "C12IN0-: Vào âm bộ so sánh"] },
+            3: { label: "RA1/AN1/C12IN1-", funcs: ["RA1: I/O Digital bit 1", "AN1: Ngõ vào Analog 1", "C12IN1-: Vào âm bộ so sánh"] },
+            4: { label: "RA2/AN2/VREF-/CVREF/C2IN+", funcs: ["RA2: I/O Digital bit 2", "AN2: Ngõ vào Analog 2", "VREF-: Điện áp chuẩn thấp", "CVREF: Chuẩn so sánh", "C2IN+: Vào dương bộ so sánh 2"] },
+            5: { label: "RA3/AN3/VREF+/C1IN+", funcs: ["RA3: I/O Digital bit 3", "AN3: Ngõ vào Analog 3", "VREF+: Điện áp chuẩn cao", "C1IN+: Vào dương bộ so sánh 1"] },
+            6: { label: "RA4/T0CKI/C1OUT", funcs: ["RA4: I/O Digital bit 4", "T0CKI: Clock cho Timer0", "C1OUT: Ngõ ra bộ so sánh 1"] },
+            7: { label: "RA5/AN4/SS/C2OUT", funcs: ["RA5: I/O Digital bit 5", "AN4: Ngõ vào Analog 4", "SS: Chọn tớ (Slave Select SPI)", "C2OUT: Ngõ ra bộ so sánh 2"] },
+            8: { label: "RE0/AN5", funcs: ["RE0: Port E bit 0", "AN5: Ngõ vào Analog 5"] },
+            9: { label: "RE1/AN6", funcs: ["RE1: Port E bit 1", "AN6: Ngõ vào Analog 6"] },
+            10: { label: "RE2/AN7", funcs: ["RE2: Port E bit 2", "AN7: Ngõ vào Analog 7"] },
+            11: { label: "VDD (Nguồn +)", funcs: ["Cấp nguồn dương cho Vi điều khiển"] },
+            12: { label: "VSS (GND)", funcs: ["Chân nối đất (0V)"] },
+            13: { label: "RA7/OSC1/CLKIN", funcs: ["RA7: I/O Digital bit 7", "OSC1: Ngõ vào thạch anh", "CLKIN: Ngõ vào xung clock ngoại"] },
+            14: { label: "RA6/OSC2/CLKOUT", funcs: ["RA6: I/O Digital bit 6", "OSC2: Ngõ ra thạch anh", "CLKOUT: Ngõ ra xung clock (Fosc/4)"] },
+            15: { label: "RC0/T1OSO/T1CKI", funcs: ["RC0: Port C bit 0", "T1OSO: Ra dao động Timer1", "T1CKI: Vào clock Timer1"] },
+            16: { label: "RC1/T1OSI/CCP2", funcs: ["RC1: Port C bit 1", "T1OSI: Vào dao động Timer1", "CCP2: Capture/Compare/PWM 2"] },
+            17: { label: "RC2/P1A/CCP1", funcs: ["RC2: Port C bit 2", "P1A: PWM A nâng cao", "CCP1: Capture/Compare/PWM 1"] },
+            18: { label: "RC3/SCK/SCL", funcs: ["RC3: Port C bit 3", "SCK: Clock SPI", "SCL: Clock I2C"] },
+            19: { label: "RD0", funcs: ["RD0: Port D bit 0 (Chỉ Digital)"] },
+            20: { label: "RD1", funcs: ["RD1: Port D bit 1 (Chỉ Digital)"] },
+            21: { label: "RD2", funcs: ["RD2: Port D bit 2 (Chỉ Digital)"] },
+            22: { label: "RD3", funcs: ["RD3: Port D bit 3 (Chỉ Digital)"] },
+            23: { label: "RC4/SDI/SDA", funcs: ["RC4: Port C bit 4", "SDI: Vào dữ liệu SPI", "SDA: Dữ liệu I2C"] },
+            24: { label: "RC5/SDO", funcs: ["RC5: Port C bit 5", "SDO: Ra dữ liệu SPI"] },
+            25: { label: "RC6/TX/CK", funcs: ["RC6: Port C bit 6", "TX: Truyền UART nối tiếp", "CK: Clock UART đồng bộ"] },
+            26: { label: "RC7/RX/DT", funcs: ["RC7: Port C bit 7", "RX: Nhận UART nối tiếp", "DT: Dữ liệu UART đồng bộ"] },
+            27: { label: "RD4", funcs: ["RD4: Port D bit 4 (Chỉ Digital)"] },
+            28: { label: "RD5/P1B", funcs: ["RD5: Port D bit 5", "P1B: Ngõ ra PWM nâng cao B"] },
+            29: { label: "RD6/P1C", funcs: ["RD6: Port D bit 6", "P1C: Ngõ ra PWM nâng cao C"] },
+            30: { label: "RD7/P1D", funcs: ["RD7: Port D bit 7", "P1D: Ngõ ra PWM nâng cao D"] },
+            31: { label: "VSS (GND)", funcs: ["Chân nối đất (0V)"] },
+            32: { label: "VDD (Nguồn +)", funcs: ["Cấp nguồn dương (+5V)"] },
+            33: { label: "RB0/AN12/INT", funcs: ["RB0: Port B bit 0", "AN12: Analog 12", "INT: Ngắt ngoài trực tiếp"] },
+            34: { label: "RB1/AN10/C12IN3-", funcs: ["RB1: Port B bit 1", "AN10: Analog 10", "C12IN3-: Vào âm bộ so sánh 3"] },
+            35: { label: "RB2/AN8", funcs: ["RB2: Port B bit 2", "AN8: Ngõ vào Analog 8"] },
+            36: { label: "RB3/AN9/PGM/C12IN2-", funcs: ["RB3: Port B bit 3", "AN9: Analog 9", "PGM: Nạp điện áp thấp", "C12IN2-: Vào âm bộ so sánh 2"] },
+            37: { label: "RB4/AN11", funcs: ["RB4: Port B bit 4", "AN11: Ngõ vào Analog 11"] },
+            38: { label: "RB5/AN13/T1G", funcs: ["RB5: Port B bit 5", "AN13: Analog 13", "T1G: Cổng chặn Timer1"] },
+            39: { label: "RB6/ICSPCLK", funcs: ["RB6: Port B bit 6", "ICSPCLK: Xung nhịp nạp chương trình"] },
+            40: { label: "RB7/ICSPDAT", funcs: ["RB7: Port B bit 7", "ICSPDAT: Dữ liệu nạp chương trình"] }
+        };
+
+        let currentMainMode = 'learn';
+        let quizTarget = null;
+
+        function init() {
+            const left = document.getElementById('pins-left');
+            const right = document.getElementById('pins-right');
+            for(let i=1; i<=20; i++) left.appendChild(createPin(i, 'left'));
+            for(let i=40; i>=21; i--) right.appendChild(createPin(i, 'right'));
+        }
+
+        function createPin(num, side) {
+            const row = document.createElement('div');
+            row.className = `pin-row group ${side === 'right' ? 'flex-row-reverse text-right' : ''}`;
+            row.dataset.pin = num;
+            
+            row.onmouseenter = () => handlePinHover(num, true);
+            row.onmouseleave = () => handlePinHover(num, false);
+            row.onclick = () => selectPin(num);
+
+            const metal = document.createElement('div');
+            metal.className = 'pin-metal';
+            const numSpan = document.createElement('span');
+            numSpan.className = `text-[9px] font-black text-slate-500 w-6 text-center`;
+            numSpan.innerText = num;
+            const label = document.createElement('span');
+            label.className = `pin-label flex-1 ${side === 'left' ? 'ml-3' : 'mr-3'}`;
+            label.innerText = pinData[num].label;
+
+            if(side === 'left') row.append(metal, numSpan, label);
+            else row.append(label, numSpan, metal);
+            return row;
+        }
+
+        function handlePinHover(num, isHover) {
+            if(currentMainMode !== 'learn') return;
+            const stage = document.getElementById('main-stage');
+            
+            if(isHover) {
+                stage.classList.add('active-mode');
+                updateDetail(num);
+            } else {
+                // Chúng ta có thể giữ nguyên bảng chức năng cho đến khi di chuột sang chân khác
+                // Hoặc xóa đi. Tôi sẽ giữ nguyên để người dùng kịp đọc.
+            }
+        }
+
+        function updateDetail(num) {
+            const data = pinData[num];
+            document.getElementById('big-num').innerText = num;
+            document.getElementById('big-label').innerText = data.label;
+
+            const container = document.getElementById('funcs-container');
+            container.innerHTML = '';
+            data.funcs.forEach(f => {
+                const card = document.createElement('div');
+                card.className = 'bg-slate-800/40 p-4 rounded-2xl border border-slate-700/50 animate-up';
+                card.innerHTML = `<p class="text-slate-200 text-sm font-semibold">${f}</p>`;
+                container.appendChild(card);
+            });
+        }
+
+        function switchMainMode(mode) {
+            currentMainMode = mode;
+            document.getElementById('mode-learn').classList.toggle('active', mode === 'learn');
+            document.getElementById('mode-quiz').classList.toggle('active', mode === 'quiz');
+            
+            const stage = document.getElementById('main-stage');
+            if(mode === 'learn') {
+                stage.classList.remove('active-mode');
+                document.getElementById('learn-ui').classList.remove('hidden');
+                document.getElementById('quiz-ui').classList.add('hidden');
+            } else {
+                stage.classList.add('active-mode');
+                document.getElementById('learn-ui').classList.add('hidden');
+                document.getElementById('quiz-ui').classList.remove('hidden');
+                startQuiz();
+            }
+        }
+
+        function startQuiz() {
+            const pinNums = Object.keys(pinData);
+            const r = pinNums[Math.floor(Math.random() * pinNums.length)];
+            quizTarget = { num: r, ...pinData[r] };
+
+            document.getElementById('quiz-q').innerText = `Chân số ${r} có chức năng gì?`;
+            document.getElementById('quiz-msg').classList.add('hidden');
+
+            let options = [quizTarget.label];
+            while(options.length < 4) {
+                let opt = pinData[pinNums[Math.floor(Math.random() * pinNums.length)]].label;
+                if(!options.includes(opt)) options.push(opt);
+            }
+            options.sort(() => Math.random() - 0.5);
+
+            const ansDiv = document.getElementById('quiz-a');
+            ansDiv.innerHTML = '';
+            options.forEach(opt => {
+                const b = document.createElement('button');
+                b.className = 'w-full text-left p-4 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-2xl transition-all font-medium text-sm';
+                b.innerText = opt;
+                b.onclick = () => checkQuiz(opt);
+                ansDiv.appendChild(b);
+            });
+        }
+
+        function checkQuiz(selected) {
+            const msg = document.getElementById('quiz-msg');
+            msg.classList.remove('hidden');
+            if(selected === quizTarget.label) {
+                msg.className = 'mt-6 p-4 rounded-2xl text-center font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20';
+                msg.innerText = "CHÍNH XÁC!";
+                setTimeout(startQuiz, 1000);
+            } else {
+                msg.className = 'mt-6 p-4 rounded-2xl text-center font-bold text-rose-400 bg-rose-500/10 border border-rose-500/20';
+                msg.innerText = `SAI RỒI! ĐÁP ÁN: ${quizTarget.label}`;
+                setTimeout(startQuiz, 2000);
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
